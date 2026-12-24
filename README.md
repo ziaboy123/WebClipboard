@@ -2,6 +2,8 @@
 
 A web page that works as a shared clipboard for the devices on a home network. Paste something on one, copy it on another.
 
+![The clipboard page with a link, a PDF, a kept note and an image](docs/screenshot.jpg)
+
 - Paste anywhere on the page to save text, links, screenshots or files. Dragging files in works too.
 - Every open device updates straight away.
 - Items are deleted after 24 hours unless marked **Keep**.
