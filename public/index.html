@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Clipboard</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Clipboard</h1>
+      <p id="connection" role="status"></p>
+    </header>
+
+    <form id="composer">
+      <textarea id="text" rows="3" aria-label="Text to save" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+      <div class="bar">
+        <button type="button" id="choose">Add files</button>
+        <input type="file" id="files" multiple hidden>
+        <button type="submit" class="primary" id="save" disabled>Save</button>
+      </div>
+    </form>
+    <p id="message" role="status"></p>
+
+    <div class="listhead">
+      <p id="summary"></p>
+      <button type="button" id="clear" class="quiet" hidden>Clear</button>
+    </div>
+    <ul id="clips"></ul>
+  </main>
+  <div id="drop" hidden>Drop to add</div>
+
+  <template id="clip">
+    <li>
+      <div class="content"></div>
+      <div class="foot">
+        <span class="meta"></span>
+        <span class="actions"></span>
+      </div>
+    </li>
+  </template>
+</body>
+</html>

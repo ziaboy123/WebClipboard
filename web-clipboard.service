@@ -1,0 +1,34 @@
+[Unit]
+Description=Web Clipboard (LAN only)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/var/www/webclipboard
+Environment=HOST=0.0.0.0 PORT=3010 DATA_DIR=/var/lib/webclipboard
+ExecStart=/opt/node22/bin/node server.js
+Restart=always
+RestartSec=5
+
+# Its own unprivileged user, able to write only to its data folder
+User=webclipboard
+Group=webclipboard
+StateDirectory=webclipboard
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictNamespaces=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

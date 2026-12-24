@@ -1,0 +1,13 @@
+{
+  "name": "web-clipboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A shared clipboard web page for devices on the same home network",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "license": "MIT"
+}
