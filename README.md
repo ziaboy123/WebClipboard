@@ -39,4 +39,4 @@ npm test
 | `DATA_DIR` | `data` | Where items are stored |
 | `ALLOWED_HOSTS` | none | Comma-separated hostnames to accept besides IP addresses |
 
-Limits: 100 MB per file, 1 GB and 300 items in total.
+Limits: 5 GB per file, 10 GB and 300 items in total. Uploads are also refused if they would leave less than 5 GB free on the disk.

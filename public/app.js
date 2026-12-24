@@ -3,6 +3,7 @@ const isTouch = matchMedia('(pointer: coarse)').matches;
 const isApple = /Mac|iPhone|iPad/.test(navigator.userAgent);
 const rows = new Map(); // clip id -> its element and current data
 let maxFile = Infinity;
+let room = Infinity; // bytes the server can still take
 let messageTimer;
 
 $('text').placeholder = isTouch ? 'Paste here to save, or type something' : `Press ${isApple ? '⌘V' : 'Ctrl+V'} anywhere to save, or type something`;
@@ -36,6 +37,23 @@ async function api(method, url, body, headers = {}) {
   if (!res.ok) throw new Error(data.error ?? 'Something went wrong.');
   return data;
 }
+
+// fetch can't report upload progress, so files go through XMLHttpRequest
+function upload(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/files');
+    xhr.responseType = 'json';
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.setRequestHeader('X-Device', deviceName());
+    xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name.toWellFormed?.() ?? file.name));
+    xhr.setRequestHeader('X-File-Type', file.type);
+    xhr.upload.addEventListener('progress', (e) => onProgress(e.loaded / e.total));
+    xhr.addEventListener('load', () => (xhr.status === 201 ? resolve() : reject(new Error(xhr.response?.error ?? 'Something went wrong.'))));
+    xhr.addEventListener('error', () => reject(new Error('The upload was interrupted. Try again.')));
+    xhr.send(file);
+  });
+}
 const JSON_TYPE = { 'Content-Type': 'application/json' };
 
 // Runs an action and shows its error, if any. Returns whether it worked.
@@ -51,20 +69,27 @@ const saveText = (text) => attempt(async () => {
   await refresh();
 });
 
+let uploading = 0;
+window.addEventListener('beforeunload', (e) => { if (uploading) e.preventDefault(); });
+
 async function saveFiles(files) {
   const failed = [];
   for (const [i, file] of files.entries()) {
-    say(files.length > 1 ? `Uploading ${i + 1} of ${files.length}` : `Uploading ${file.name}`);
-    clearTimeout(messageTimer); // stays until the upload ends
+    const progress = (done) => {
+      say(`Uploading ${file.name}${files.length > 1 ? ` (${i + 1} of ${files.length})` : ''}: ${Math.floor(done * 100)}%`);
+      clearTimeout(messageTimer); // stays until the upload ends
+    };
+    progress(0);
+    uploading++;
     try {
       if (file.size > maxFile) throw new Error(`Files can be up to ${size(maxFile)}.`);
-      await api('POST', '/api/files', file, {
-        'Content-Type': 'application/octet-stream',
-        'X-File-Name': encodeURIComponent(file.name.toWellFormed?.() ?? file.name),
-        'X-File-Type': file.type,
-      });
+      await refresh();
+      if (file.size > room) throw new Error(`Not enough space left (${size(room)} free). Delete some files first.`);
+      await upload(file, progress);
     } catch (err) {
       failed.push(`${file.name}: ${err.message}`);
+    } finally {
+      uploading--;
     }
   }
   if (failed.length) say(failed.join(' '), true); else say('Saved');
@@ -148,7 +173,8 @@ function flash(button, text) {
 function size(bytes) {
   if (bytes < 1024) return `${bytes} bytes`;
   if (bytes < 1024 ** 2) return `${Math.round(bytes / 1024)} KB`;
-  return `${+(bytes / 1024 ** 2).toFixed(1)} MB`;
+  if (bytes < 1024 ** 3) return `${+(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${+(bytes / 1024 ** 3).toFixed(1)} GB`;
 }
 
 function ago(time) {
@@ -247,6 +273,7 @@ async function refresh() {
   const data = await api('GET', '/api/clips');
   if (mine !== latest) return; // a newer refresh is on its way
   maxFile = data.maxFile;
+  room = data.room;
   render(data.clips);
 }
 

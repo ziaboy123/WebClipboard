@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const HOUR = 3600_000;
 const MB = 1024 * 1024;
+const GB = 1024 * MB;
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 
 const STATIC = {
@@ -32,8 +33,9 @@ export function createApp({
   allowedHosts = [],
   lifetimeMs = 24 * HOUR,
   maxText = 512 * 1024,
-  maxFile = 100 * MB,
-  maxTotal = 1024 * MB,
+  maxFile = 5 * GB,
+  maxTotal = 10 * GB,
+  minDiskFree = 5 * GB, // never fill the disk: other things on the server need it
   maxClips = 300,
 }) {
   const filesDir = path.join(dataDir, 'files');
@@ -41,6 +43,7 @@ export function createApp({
   fs.mkdirSync(filesDir, { recursive: true, mode: 0o700 });
   let clips = fs.existsSync(indexFile) ? JSON.parse(fs.readFileSync(indexFile, 'utf8')) : [];
   const listeners = new Set();
+  const uploads = new Set(); // { expected, written } for each upload in progress
 
   const known = new Set(clips.map((c) => c.id));
   for (const f of fs.readdirSync(filesDir)) if (!known.has(f)) fs.rmSync(path.join(filesDir, f));
@@ -65,8 +68,17 @@ export function createApp({
 
   function checkRoom(bytes) {
     if (clips.length >= maxClips) throw new HttpError(507, 'The clipboard is full. Delete something first.');
+    if (bytes > room()) throw new HttpError(507, 'Not enough space left. Delete some files first.');
+  }
+
+  // Bytes that can still be added, counting uploads in progress as if they had finished
+  function room() {
     const used = clips.reduce((n, c) => n + c.size, 0);
-    if (used + bytes > maxTotal) throw new HttpError(507, 'Not enough space left. Delete some files first.');
+    let expected = 0;
+    let toWrite = 0;
+    for (const u of uploads) { expected += u.expected; toWrite += u.expected - u.written; }
+    const disk = fs.statfsSync(dataDir);
+    return Math.max(0, Math.min(maxTotal - used - expected, disk.bavail * disk.bsize - minDiskFree - toWrite));
   }
 
   function add(req, clip) {
@@ -115,7 +127,11 @@ export function createApp({
 
   async function addFile(req) {
     if (req.headers['content-type'] !== 'application/octet-stream') throw new HttpError(415, 'Expected a file');
-    checkRoom(Number(req.headers['content-length']) || 0);
+    const expected = Number(req.headers['content-length']);
+    if (!Number.isSafeInteger(expected)) throw new HttpError(411, 'The file size is missing.');
+    if (!expected) throw new HttpError(400, 'That file is empty.');
+    if (expected > maxFile) throw new HttpError(413, `Files can be up to ${maxFile / GB} GB.`);
+    checkRoom(expected);
     let name = '';
     try { name = decodeURIComponent(req.headers['x-file-name'] ?? ''); } catch { /* keep the fallback name */ }
     name = name.replace(/[\u0000-\u001f\u007f/\\]/g, '_').slice(0, 200) || 'file';
@@ -123,22 +139,20 @@ export function createApp({
 
     const id = randomUUID();
     const dest = path.join(filesDir, id);
-    let size = 0;
+    const upload = { expected, written: 0 };
     const count = new Transform({
-      transform(chunk, _enc, done) {
-        size += chunk.length;
-        done(size > maxFile ? new HttpError(413, `Files can be up to ${Math.floor(maxFile / MB)} MB.`) : null, chunk);
-      },
+      transform(chunk, _enc, done) { upload.written += chunk.length; done(null, chunk); },
     });
+    uploads.add(upload);
     try {
       await pipeline(req, count, fs.createWriteStream(dest, { mode: 0o600 }));
-      if (!size) throw new HttpError(400, 'That file is empty.');
-      checkRoom(size); // again, now the real size is known
     } catch (err) {
       fs.rmSync(dest, { force: true });
       throw err;
+    } finally {
+      uploads.delete(upload);
     }
-    return add(req, { id, type: 'file', name, mime, size, image: INLINE_IMAGES.has(mime) });
+    return add(req, { id, type: 'file', name, mime, size: upload.written, image: INLINE_IMAGES.has(mime) });
   }
 
   function sendFile(res, id, download) {
@@ -176,7 +190,7 @@ export function createApp({
     switch (at) {
       case 'GET /api/health': return json(res, 200, { ok: true });
       case 'GET /api/events': return listen(req, res);
-      case 'GET /api/clips': return json(res, 200, { clips: clips.filter((c) => !expired(c)), maxFile });
+      case 'GET /api/clips': return json(res, 200, { clips: clips.filter((c) => !expired(c)), maxFile, room: room() });
       case 'POST /api/clips': return json(res, 201, await addText(req));
       case 'POST /api/files': return json(res, 201, await addFile(req));
       case 'DELETE /api/clips': return json(res, 200, { deleted: remove((c) => !c.kept) });
@@ -212,6 +226,8 @@ export function createApp({
       json(res, err.status ?? 500, { error: err.status ? err.message : 'Something went wrong on the server.' });
     }
   });
+
+  server.requestTimeout = 0; // Node's default cuts off any upload longer than 5 minutes
 
   const sweep = setInterval(() => remove(expired), 60_000);
   const heartbeat = setInterval(() => { for (const res of listeners) res.write(': still here\n\n'); }, 25_000);

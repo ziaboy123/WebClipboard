@@ -66,6 +66,14 @@ test('an oversized file is refused and leaves nothing behind', async (t) => {
   assert.equal(fs.readdirSync(path.join(app.dataDir, 'files')).length, 0);
 });
 
+test('uploads are refused when space runs out', async (t) => {
+  const full = await start(t, { maxTotal: 1000 });
+  assert.equal((await full.addFile(Buffer.alloc(800), 'a', 'application/zip')).status, 201);
+  assert.equal((await full.addFile(Buffer.alloc(800), 'b', 'application/zip')).status, 507);
+  const lowDisk = await start(t, { minDiskFree: Number.MAX_SAFE_INTEGER });
+  assert.equal((await lowDisk.addFile(Buffer.alloc(10), 'c', 'application/zip')).status, 507);
+});
+
 test('clips expire unless kept, and clearing leaves kept ones', async (t) => {
   const app = await start(t, { lifetimeMs: 300 });
   const kept = await (await app.addText('keep me')).json();
